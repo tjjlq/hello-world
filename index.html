@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>火柴人闯关大冒险</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0e1726">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; background:#0e1726; overflow:hidden; font-family:"Segoe UI","Microsoft YaHei",sans-serif; color:#fff; touch-action:none; }
+  #wrap { position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center; }
+  canvas { display:block; background:linear-gradient(#16243a,#0e1726); max-width:100%; max-height:100%; }
+  .hud { position:absolute; left:14px; top:12px; font-size:16px; font-weight:600; text-shadow:0 1px 3px #000; z-index:5; }
+  .hud .deaths { opacity:.8; font-weight:400; margin-left:12px; }
+  .btn { position:absolute; z-index:6; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); border-radius:12px; color:#fff; font-size:15px; padding:10px 14px; cursor:pointer; user-select:none; }
+  #restart { right:14px; top:12px; }
+  #levelMenu { right:14px; top:54px; }
+  .touch { position:absolute; bottom:18px; z-index:6; display:none; gap:12px; }
+  #touchLeft  { left:18px; }
+  #touchRight { left:108px; }
+  #touchJump  { right:18px; width:76px; height:76px; border-radius:50%; font-size:18px; display:flex; align-items:center; justify-content:center; }
+  .touch .pad { width:64px; height:64px; border-radius:16px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); display:flex; align-items:center; justify-content:center; font-size:26px; }
+  @media (pointer:coarse) { .touch { display:flex; } }
+  .overlay { position:absolute; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; background:rgba(8,14,24,.82); text-align:center; padding:20px; }
+  .overlay h1 { font-size:34px; letter-spacing:2px; }
+  .overlay p { opacity:.85; font-size:16px; }
+  .big { font-size:22px; padding:14px 30px; border-radius:14px; background:#2f81f7; border:none; color:#fff; cursor:pointer; }
+  .ghost { background:transparent; border:1px solid rgba(255,255,255,.3); }
+  .levels { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; max-width:420px; }
+  .lv { width:52px; height:52px; border-radius:12px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); font-size:18px; color:#fff; cursor:pointer; }
+  .lv.done { background:#238636; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div class="hud">第 <span id="lvNow">1</span>/5 关<span class="deaths">阵亡 <span id="deathNow">0</span></span></div>
+  <button class="btn" id="restart">重玩本关</button>
+  <button class="btn ghost" id="levelMenu">选关</button>
+
+  <div class="touch" id="touchLeft"><div class="pad">◀</div></div>
+  <div class="touch" id="touchRight"><div class="pad">▶</div></div>
+  <div class="touch" id="touchJump"><div class="pad">跳</div></div>
+
+  <div class="overlay" id="startScreen">
+    <h1>火柴人闯关大冒险</h1>
+    <p>越过沟壑、躲开尖刺，闯过全部 5 个关卡！</p>
+    <button class="big" id="startBtn">开始游戏</button>
+    <div class="levels" id="levelList"></div>
+    <p style="font-size:13px;opacity:.6">键盘：← → 移动，空格 / ↑ 跳跃；手机：屏幕下方按钮操作</p>
+  </div>
+
+  <div class="overlay hidden" id="levelScreen">
+    <h1 id="levelTitle">过关！</h1>
+    <p id="levelInfo"></p>
+    <button class="big" id="nextBtn">下一关</button>
+    <button class="big ghost" id="replayBtn">重玩本关</button>
+  </div>
+
+  <div class="overlay hidden" id="winScreen">
+    <h1>🎉 恭喜通关！</h1>
+    <p id="winInfo"></p>
+    <button class="big" id="againBtn">再玩一次</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  const cv = document.getElementById('game');
+  const ctx = cv.getContext('2d');
+  const VW = 960, VH = 540;
+
+  // ---------- 关卡数据 ----------
+  const LEVELS = [
+    {
+      name:'初出茅庐', start:{x:60,y:380}, width:1200,
+      platforms:[
+        {x:0,y:460,w:400,h:80},{x:500,y:460,w:700,h:80},
+        {x:170,y:360,w:120,h:18},{x:340,y:300,w:120,h:18},{x:600,y:360,w:150,h:18}
+      ],
+      spikes:[{x:430,y:444,w:60,h:16}],
+      goal:{x:1110,y:380}
+    },
+    {
+      name:'跨越沟壑', start:{x:50,y:380}, width:1300,
+      platforms:[
+        {x:0,y:460,w:260,h:80},{x:360,y:430,w:180,h:18},{x:620,y:460,w:200,h:80},
+        {x:900,y:400,w:160,h:18},{x:1120,y:460,w:180,h:80}
+      ],
+      spikes:[{x:290,y:444,w:60,h:16},{x:560,y:444,w:50,h:16},{x:850,y:444,w:50,h:16}],
+      goal:{x:1230,y:380}
+    },
+    {
+      name:'登高望远', start:{x:50,y:380}, width:1300,
+      platforms:[
+        {x:0,y:460,w:200,h:80},{x:180,y:380,w:110,h:18},{x:330,y:310,w:110,h:18},
+        {x:480,y:250,w:120,h:18},{x:660,y:310,w:110,h:18},{x:820,y:380,w:120,h:18},
+        {x:1000,y:460,w:300,h:80}
+      ],
+      spikes:[{x:250,y:444,w:50,h:16},{x:900,y:364,w:50,h:16}],
+      goal:{x:1230,y:380}
+    },
+    {
+      name:'尖刺走廊', start:{x:50,y:380}, width:1300,
+      platforms:[
+        {x:0,y:460,w:1300,h:80},{x:180,y:360,w:120,h:18},{x:420,y:320,w:120,h:18},
+        {x:660,y:360,w:120,h:18},{x:900,y:320,w:120,h:18}
+      ],
+      spikes:[
+        {x:260,y:444,w:70,h:16},{x:500,y:444,w:70,h:16},{x:740,y:444,w:70,h:16},
+        {x:980,y:444,w:70,h:16},{x:1160,y:444,w:70,h:16}
+      ],
+      goal:{x:1230,y:380}
+    },
+    {
+      name:'终极挑战', start:{x:50,y:380}, width:1300,
+      platforms:[
+        {x:0,y:460,w:180,h:80},{x:260,y:400,w:120,h:18},{x:450,y:340,w:120,h:18},
+        {x:640,y:400,w:120,h:18},{x:830,y:340,w:120,h:18},{x:1020,y:460,w:280,h:80}
+      ],
+      spikes:[
+        {x:190,y:444,w:60,h:16},{x:390,y:384,w:50,h:16},{x:760,y:384,w:50,h:16},
+        {x:950,y:324,w:50,h:16}
+      ],
+      goal:{x:1230,y:380}
+    }
+  ];
+
+  // ---------- 状态 ----------
+  const PW = 22, PH = 46;
+  const GRAV = 0.5, JUMP = -11.5, MOVE = 3.6;
+  let level = 0, deaths = 0, finished = new Set();
+  let player = {x:0,y:0,vx:0,vy:0,face:1,onGround:false};
+  let state = 'start'; // start | play | level | win
+  let keys = {left:false,right:false,jump:false};
+  let camX = 0, anim = 0;
+
+  // ---------- DOM ----------
+  const $ = id => document.getElementById(id);
+  const startScreen=$('startScreen'), levelScreen=$('levelScreen'), winScreen=$('winScreen');
+  const lvNow=$('lvNow'), deathNow=$('deathNow');
+
+  function resetPlayer(){
+    const L = LEVELS[level];
+    player = {x:L.start.x, y:L.start.y, vx:0, vy:0, face:1, onGround:false};
+    camX = 0;
+  }
+
+  function startLevel(i){
+    level = i; deaths = 0;
+    resetPlayer();
+    state = 'play';
+    startScreen.classList.add('hidden');
+    levelScreen.classList.add('hidden');
+    winScreen.classList.add('hidden');
+    updateHud();
+  }
+
+  function updateHud(){
+    lvNow.textContent = level+1;
+    deathNow.textContent = deaths;
+  }
+
+  // ---------- 输入 ----------
+  window.addEventListener('keydown', e=>{
+    if(e.code==='ArrowLeft'||e.code==='KeyA') keys.left=true;
+    if(e.code==='ArrowRight'||e.code==='KeyD') keys.right=true;
+    if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Space'){ keys.jump=true; e.preventDefault(); }
+  });
+  window.addEventListener('keyup', e=>{
+    if(e.code==='ArrowLeft'||e.code==='KeyA') keys.left=false;
+    if(e.code==='ArrowRight'||e.code==='KeyD') keys.right=false;
+    if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Space') keys.jump=false;
+  });
+  function bindPad(id, key){
+    const el=$(id);
+    const on=e=>{e.preventDefault(); keys[key]=true;};
+    const off=e=>{e.preventDefault(); keys[key]=false;};
+    el.addEventListener('pointerdown',on);
+    el.addEventListener('pointerup',off);
+    el.addEventListener('pointerleave',off);
+    el.addEventListener('pointercancel',off);
+  }
+  bindPad('touchLeft','left'); bindPad('touchRight','right'); bindPad('touchJump','jump');
+
+  $('startBtn').onclick = ()=>startLevel(0);
+  $('nextBtn').onclick = ()=>startLevel(Math.min(level+1, LEVELS.length-1));
+  $('replayBtn').onclick = ()=>startLevel(level);
+  $('againBtn').onclick = ()=>startLevel(0);
+  $('restart').onclick = ()=>startLevel(level);
+  $('levelMenu').onclick = ()=>{ state='start'; renderLevelList(); startScreen.classList.remove('hidden'); levelScreen.classList.add('hidden'); winScreen.classList.add('hidden'); };
+
+  function renderLevelList(){
+    const box=$('levelList'); box.innerHTML='';
+    LEVELS.forEach((_,i)=>{
+      const b=document.createElement('button'); b.className='lv'+(finished.has(i)?' done':''); b.textContent=i+1;
+      b.onclick=()=>startLevel(i); box.appendChild(b);
+    });
+  }
+
+  // ---------- 碰撞 ----------
+  function aabb(ax,ay,aw,ah,bx,by,bw,bh){
+    return ax<bx+bw && ax+aw>bx && ay<by+bh && ay+ah>by;
+  }
+
+  function die(){
+    deaths++; updateHud();
+    resetPlayer();
+  }
+
+  function update(){
+    if(state!=='play') return;
+    const L = LEVELS[level];
+    // 水平输入
+    player.vx = 0;
+    if(keys.left){ player.vx = -MOVE; player.face = -1; }
+    if(keys.right){ player.vx = MOVE; player.face = 1; }
+    // 跳跃（仅落地）
+    if(keys.jump && player.onGround){ player.vy = JUMP; player.onGround = false; }
+
+    const prevY = player.y;
+    player.x += player.vx;
+    player.vy += GRAV;
+    player.y += player.vy;
+
+    // 边界
+    if(player.x < 0) player.x = 0;
+    if(player.x > L.width-PW) player.x = L.width-PW;
+
+    // 平台（单向，可从下方穿过）
+    player.onGround = false;
+    for(const p of L.platforms){
+      const overlapX = player.x+PW > p.x && player.x < p.x+p.w;
+      if(!overlapX) continue;
+      const top = p.y;
+      if(player.vy >= 0 && prevY+PH <= top+0.5 && player.y+PH >= top){
+        player.y = top-PH; player.vy = 0; player.onGround = true;
+      }
+    }
+
+    // 尖刺
+    for(const s of L.spikes){
+      if(aabb(player.x+3, player.y+4, PW-6, PH-4, s.x+4, s.y+4, s.w-8, s.h-4)){ die(); return; }
+    }
+    // 掉出世界
+    if(player.y > VH+80){ die(); return; }
+
+    // 终点
+    const g = L.goal;
+    if(aabb(player.x, player.y, PW, PH, g.x, g.y, 30, PH)){
+      finished.add(level);
+      state = 'level';
+      if(level === LEVELS.length-1){
+        state = 'win';
+        $('winInfo').textContent = '你一共阵亡了 '+deaths+' 次，成功闯过全部 5 关！';
+        winScreen.classList.remove('hidden');
+      } else {
+        $('levelTitle').textContent = '第 '+(level+1)+' 关 · 过关！';
+        $('levelInfo').textContent = '本关阵亡 '+deaths+' 次';
+        levelScreen.classList.remove('hidden');
+      }
+    }
+
+    // 摄像机
+    camX = Math.max(0, Math.min(player.x+PW/2 - VW/2, L.width-VW));
+  }
+
+  // ---------- 绘制 ----------
+  function drawStickman(x,y,face,run,onGround){
+    ctx.save();
+    ctx.translate(x+PW/2, y);
+    ctx.scale(face,1);
+    ctx.strokeStyle='#fff'; ctx.lineWidth=3.5; ctx.lineCap='round';
+    const bounce = onGround ? Math.sin(anim*0.3)*2 : 0;
+    // 头
+    ctx.beginPath(); ctx.arc(0, 8+bounce, 8, 0, Math.PI*2); ctx.stroke();
+    // 身体
+    ctx.beginPath(); ctx.moveTo(0,16+bounce); ctx.lineTo(0,32); ctx.stroke();
+    // 手臂
+    const sw = onGround ? Math.sin(anim*0.35)*8 : 6;
+    ctx.beginPath(); ctx.moveTo(0,20); ctx.lineTo(-9,28+sw); ctx.moveTo(0,20); ctx.lineTo(9,28-sw); ctx.stroke();
+    // 腿
+    ctx.beginPath(); ctx.moveTo(0,32); ctx.lineTo(-8,46); ctx.moveTo(0,32); ctx.lineTo(8,46); ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,VW,VH);
+    const L = LEVELS[level];
+    // 背景渐变已由 CSS 提供，这里画远景
+    ctx.fillStyle='rgba(255,255,255,0.04)';
+    for(let i=0;i<6;i++){ ctx.fillRect(((i*220-camX*0.3)%VW+VW)%VW, 120+ (i%2)*60, 90, 120); }
+
+    ctx.save();
+    ctx.translate(-camX,0);
+
+    // 平台
+    for(const p of L.platforms){
+      ctx.fillStyle='#2d4a6b';
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+      ctx.fill();
+      ctx.fillStyle='#3f6288';
+      ctx.fillRect(p.x, p.y, p.w, 6);
+    }
+    // 尖刺
+    for(const s of L.spikes){
+      ctx.fillStyle='#e5534b';
+      const n = Math.max(1, Math.floor(s.w/18));
+      const sw = s.w/n;
+      for(let i=0;i<n;i++){
+        ctx.beginPath();
+        ctx.moveTo(s.x+i*sw, s.y+s.h);
+        ctx.lineTo(s.x+i*sw+sw/2, s.y);
+        ctx.lineTo(s.x+(i+1)*sw, s.y+s.h);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    // 终点旗帜
+    const g=L.goal;
+    ctx.strokeStyle='#fff'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(g.x,g.y); ctx.lineTo(g.x,g.y+PH); ctx.stroke();
+    ctx.fillStyle='#238636';
+    ctx.beginPath(); ctx.moveTo(g.x,g.y); ctx.lineTo(g.x+28,g.y+10); ctx.lineTo(g.x,g.y+20); ctx.closePath(); ctx.fill();
+
+    drawStickman(player.x, player.y, player.face, Math.abs(player.vx)>0, player.onGround);
+    ctx.restore();
+  }
+
+  function loop(){
+    anim++;
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- PWA ----------
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  }
+
+  renderLevelList();
+  loop();
+})();
+</script>
+</body>
+</html>
